@@ -289,6 +289,9 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.5; }
 .social { display: flex; flex-wrap: wrap; gap: 8px; }
 .social a { flex: 1 1 120px; }
 .logo-pick { display: flex; align-items: center; gap: 14px; }
+.rest .club-logo { width: 52px; height: 52px; font-size: 16px; border-width: 2px; }
+.club-logo.crest { background: transparent; padding: 0; overflow: hidden; }
+.club-logo.crest svg { width: 100%; height: 100%; display: block; }
 .logo-pick .club-logo { width: 72px; height: 72px; font-size: 24px; }
 .mini-logo { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: -5px; margin-right: 6px; }
 .admin-head { display: flex; align-items: center; gap: 12px; }
@@ -345,7 +348,7 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.5; }
 #clubs-q { width: 100%; padding: 12px 14px; border: 1px solid var(--line, #dfe3df); border-radius: 12px; font: inherit; font-size: 16px; background: var(--card, #fff); color: inherit; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
-.chip { flex: 0 0 auto; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: transparent; font: inherit; font-size: 13px; font-weight: 700; color: inherit; cursor: pointer; }
+.chip { flex: 0 0 auto; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(128,128,128,.4); background: transparent; font: inherit; font-size: 13px; font-weight: 700; color: inherit; cursor: pointer; }
 .chip.on { background: var(--green, #0f6b3e); border-color: var(--green, #0f6b3e); color: #fff; }
 .on-app { font-size: 11px; font-weight: 800; color: var(--green, #0f6b3e); text-transform: uppercase; letter-spacing: .3px; }
 .listed-note { display: grid; gap: 4px; background: #fff8e8; border-color: #f0d9a0; } .listed-note .sub { font-size: 13px; }
@@ -927,7 +930,22 @@ function myClub() { return (myClubId && clubs[myClubId]) || {}; }
 function clubLogo(cls, cc) {
   const c = cc || club || {};
   return c.logo && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(c.logo) ? `<img class="${cls || "club-logo"}" src="${c.logo}" alt="${esc(c.name || "Club")} logo">`
-    : cls === "mini-logo" ? "" : `<div class="${cls || "club-logo"}">${esc((c.short || c.name || "?").slice(0, 3).toUpperCase())}</div>`;
+    : cls === "mini-logo" ? "" : `<div class="${cls || "club-logo"} crest" role="img" aria-label="${esc(c.name || "Club")} badge">${crestSvg(c)}</div>`;
+}
+// A club badge for clubs that haven't uploaded their own logo: a shield in the club's own colour with its initials
+const CREST_COLORS = [["#1C6B45", "#0E3D27"], ["#1F4E8C", "#102A4D"], ["#8C1F2F", "#4D1019"], ["#6B3C8C", "#3A1F4D"], ["#B5651D", "#5E3410"], ["#0F6E6E", "#073B3B"], ["#2F3E46", "#161E22"], ["#9A1F5C", "#510F30"], ["#3D6B1C", "#20390E"], ["#1C5A6B", "#0E2F38"]];
+function crestSvg(c) {
+  const name = String(c.name || c.short || "?");
+  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const [c1, c2] = CREST_COLORS[h % CREST_COLORS.length];
+  const ini = esc((c.short || name).replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() || "?");
+  const gid = "g" + h.toString(36);
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+    <circle cx="50" cy="50" r="50" fill="#F4F2EA"/>
+    <path d="M50 12 L80 22 V48 C80 68 67 81 50 88 C33 81 20 68 20 48 V22 Z" fill="url(#${gid})" stroke="#E0A526" stroke-width="3"/>
+    <text x="50" y="${ini.length > 2 ? 57 : 59}" text-anchor="middle" font-family="Oswald, 'Arial Narrow', Arial, sans-serif" font-weight="700" font-size="${ini.length > 2 ? 22 : 27}" fill="#FBFAF5" letter-spacing="0.5">${ini}</text>
+    <circle cx="50" cy="73" r="5" fill="#C0392B"/><path d="M46.5 70.5 Q50 73 46.5 75.5 M53.5 70.5 Q50 73 53.5 75.5" stroke="#F4F2EA" stroke-width="0.9" fill="none"/>
+  </svg>`;
 }
 function clubProfileHtml(c, canEdit, showBack) {
   const row = (label, html) => html ? `<div class="info-row"><span>${label}</span><div>${html}</div></div>` : "";
@@ -1067,7 +1085,7 @@ function renderClubs() {
   else if (ids.length) html = shownIds.map(id => {
       const c = clubs[id], st = states[id], live = st && st.match && st.match.status !== "done";
       return `<button class="rest" data-club-open="${id}" style="grid-template-columns:52px 1fr auto">
-        ${clubLogo("club-logo", c).replace('class="club-logo"', 'class="club-logo" style="width:52px;height:52px;font-size:16px;border-width:2px"')}
+        ${clubLogo("club-logo", c)}
         <span><span class="nm">${esc(c.name)}</span><br><span class="ds">${esc([c.ground || c.address, c.county, c.teams ? c.teams + (c.teams === 1 ? " team" : " teams") : ""].filter(Boolean).join(" · "))}</span>${c.listed ? "" : `<br><span class="on-app">✓ On Pitch &amp; Plate</span>`}</span>
         ${live ? `<span class="pill live">Live</span>` : `<span class="ds">›</span>`}
       </button>`;
