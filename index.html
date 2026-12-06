@@ -399,6 +399,35 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.5; }
 @keyframes popOut { to { opacity: 0; transform: translate(-50%, -50%) scale(1.15); } }
 @keyframes popLine { to { transform: translateY(-50%) scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .pop, .pop::before { animation: popOut .3s ease-in 2.9s forwards; } }
+
+/* Help bot */
+#bot-fab { position: fixed; z-index: 25; right: max(16px, calc(50vw - 224px)); bottom: calc(82px + env(safe-area-inset-bottom)); width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--pitch); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0,0,0,.28); }
+#bot-fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#bot-fab[hidden], body.overlay-mode #bot-fab, body.cast-mode #bot-fab { display: none; }
+#bot { position: fixed; z-index: 35; left: 50%; bottom: 0; transform: translate(-50%, 105%); width: 100%; max-width: 480px; height: min(78vh, 640px); background: var(--bg); border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; display: flex; flex-direction: column; box-shadow: 0 -10px 30px rgba(0,0,0,.3); transition: transform .25s ease; visibility: hidden; }
+#bot.on { transform: translate(-50%, 0); visibility: visible; }
+.bot-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--line); border-radius: 18px 18px 0 0; }
+.bot-av { width: 36px; height: 36px; border-radius: 50%; background: var(--pitch); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; }
+.bot-head b { display: block; }
+.bot-head .sub { font-size: 12px; }
+.bot-x { margin-left: auto; background: transparent; border: 0; font-size: 26px; line-height: 1; color: var(--muted); width: 40px; height: 40px; }
+#bot-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.bmsg { max-width: 88%; padding: 10px 12px; border-radius: 14px; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.bmsg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.bmsg.me { align-self: flex-end; background: var(--pitch); color: #fff; border-bottom-right-radius: 4px; }
+.bmsg a { color: var(--pitch); font-weight: 700; }
+.bmsg .bl { display: grid; gap: 6px; margin-top: 8px; }
+.bmsg .bi { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 10px; color: var(--ink); text-decoration: none; font-weight: 400; }
+.bmsg .bi b { display: block; font-size: 14px; }
+.bmsg .bi .sub { font-size: 12.5px; }
+.bmsg .bi .club-logo, .bmsg .bi .crest { width: 34px !important; height: 34px !important; flex: none; }
+.bmsg .bi .pill { margin-left: auto; }
+.bchips { display: flex; flex-wrap: wrap; gap: 6px; align-self: flex-start; }
+.bchips .chip { font-size: 12.5px; padding: 6px 11px; color: var(--pitch); border-color: var(--pitch); }
+.bot-in { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+.bot-in input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 10px 14px; font: inherit; font-size: 16px; }
+.bot-in button { border: 0; background: var(--pitch); color: #fff; border-radius: 999px; padding: 0 16px; font-weight: 700; }
+.bmsg.typing { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -561,6 +590,14 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.5; }
     <div class="cast-err" id="cast-err" hidden></div>
   </div>
   <div class="cast-bottom" id="cast-bottom"></div>
+</div>
+
+
+<button id="bot-fab" aria-label="Open help assistant"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg></button>
+<div id="bot" role="dialog" aria-modal="false" aria-label="Pitch and Plate assistant">
+  <div class="bot-head"><span class="bot-av">P&amp;P</span><span><b>Pitch &amp; Plate assistant</b><span class="sub">Scores, fixtures, clubs and food</span></span><button class="bot-x" id="bot-close" aria-label="Close assistant">×</button></div>
+  <div id="bot-log" aria-live="polite"></div>
+  <form class="bot-in" id="bot-form"><input id="bot-in" type="text" placeholder="Ask about a club, match or food…" autocomplete="off" aria-label="Your question"><button type="submit">Send</button></form>
 </div>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
@@ -2792,6 +2829,145 @@ mergeDirectory(); renderBrand();
 applyAdmin();
 render(); renderRestList(); renderTeams();
 setupSync().then(() => { if (!primed) primeEvents(); });
+
+// ---------- Help bot: answers from the app's own data, no AI service ----------
+const BOT_MAIN = ["Live scores", "Next matches", "Latest results", "Find a club", "Order food", "Club login", "Get the app"];
+let botStarted = false;
+const bnorm = t => String(t || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+function botAdd(cls, html) {
+  const d = document.createElement("div"); d.className = "bmsg " + cls; d.innerHTML = html;
+  const log = $("#bot-log"); log.append(d); log.scrollTop = log.scrollHeight; return d;
+}
+function botSay(html, chips) {
+  botAdd("bot", html);
+  if (chips && chips.length) {
+    const c = document.createElement("div"); c.className = "bchips";
+    c.innerHTML = chips.map(x => `<button class="chip" data-bq="${esc(x)}">${esc(x)}</button>`).join("");
+    const log = $("#bot-log"); log.append(c); log.scrollTop = log.scrollHeight;
+  }
+}
+function botOpen(on) {
+  $("#bot").classList.toggle("on", on); $("#bot-fab").hidden = on;
+  if (on && !botStarted) {
+    botStarted = true;
+    const live = liveIds().length;
+    botSay(`Hi${user && myClub().name ? " " + esc(myClub().short || myClub().name) : ""}! 👋 I'm the Pitch &amp; Plate assistant. Ask me about live scores, fixtures, any club in Leinster, or food from our partner restaurants.${live ? `<br><br>🔴 <b>${live} match${live === 1 ? " is" : "es are"} live right now.</b>` : ""}`, BOT_MAIN);
+  }
+}
+function botAsk(t) {
+  t = String(t || "").trim(); if (!t) return;
+  botAdd("me", esc(t));
+  const typing = botAdd("bot typing", "…");
+  setTimeout(() => { typing.remove(); try { botReply(t); } catch (e) { botSay("Sorry, something went wrong there. Try asking another way.", BOT_MAIN); } }, 350);
+}
+function botClubItem(id) {
+  const c = clubs[id] || {}, st = states[id], live = st && st.match && st.match.status !== "done";
+  return `<button class="bi" data-ba="club" data-id="${esc(id)}">${clubLogo("club-logo", c)}<span><b>${esc(c.name)}</b><span class="sub">${esc([c.ground, c.county].filter(Boolean).join(" · "))}</span></span>${live ? `<span class="pill live">Live</span>` : ""}</button>`;
+}
+function botMatchItem(id, m) {
+  const c = clubs[id] || {}, t = m.teams;
+  const sc = k => { const inn = m.innings.find(x => x && x.bat === k); return inn ? `${inn.runs}/${inn.wkts} (${ov(inn.balls)})` : "yet to bat"; };
+  return `<button class="bi" data-ba="match" data-id="${esc(id)}"><span><b>${esc(t[0].name)} ${esc(sc(0))}</b><b>${esc(t[1].name)} ${esc(sc(1))}</b><span class="sub">${esc(statusLine(m))}${c.name ? " · " + esc(c.short || c.name) : ""}</span></span>${m.status === "done" ? "" : `<span class="pill live">Live</span>`}</button>`;
+}
+function botFindClubs(t) {
+  const stop = /\b(cricket|club|clubs|cc|the|find|show|me|about|where|is|in|near|contact|phone|number|of|for|a|an|tell|details|info|what|how|get|to|ground|whatsapp|email|call|address|training|when|does|do|i|can|my|their|team|teams)\b/g;
+  const words = bnorm(t).replace(stop, " ").split(" ").filter(w => w.length > 2);
+  if (!words.length) return [];
+  const ids = Object.keys(clubs).filter(id => clubs[id].name);
+  const score = id => { const c = clubs[id], nm = bnorm(c.name + " " + (c.short || "")), hay = bnorm([c.name, c.short, c.ground, c.address].join(" ")); let s = 0; words.forEach(w => { if (nm.split(" ").includes(w)) s += 3; else if (hay.includes(w)) s += 1; }); return s; };
+  return ids.map(id => [id, score(id)]).filter(x => x[1] >= 2 || (words.length === 1 && x[1] >= 1)).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
+}
+function botClubDetail(id, ask) {
+  const c = clubs[id] || {}, wa = waLink(c.whatsapp || c.phone), lines = [];
+  if (c.ground || c.address) lines.push(`📍 ${esc(c.address && c.ground && c.address.toLowerCase().startsWith(c.ground.toLowerCase()) ? c.address : [c.ground, c.address].filter(Boolean).join(", "))}`);
+  if (c.training) lines.push(`🏏 Training: ${esc(c.training)}`);
+  if (c.contactName) lines.push(`👤 ${esc(c.contactName)}`);
+  if (c.phone) lines.push(`📞 <a href="tel:${esc(c.phone.replace(/\s/g, ""))}">${esc(c.phone)}</a>`);
+  if (c.email) lines.push(`✉️ <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`);
+  if (wa) lines.push(`💬 <a href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp the club</a>`);
+  const fx = upcoming(id)[0];
+  if (fx) lines.push(`📅 Next: ${esc(fx.home !== false ? "v " : "at ")}${esc(fx.opp)} · ${esc(fmtDay(fx.date))}${fx.time ? " " + esc(fx.time) : ""}`);
+  botSay(`<b>${esc(c.name)}</b>${c.teams ? ` · ${c.teams} team${c.teams === 1 ? "" : "s"}` : ""}<br>${lines.length ? lines.join("<br>") : "No contact details yet."}<div class="bl">${botClubItem(id)}</div>`, ["Next matches", "Find a club"]);
+}
+function botReply(t) {
+  const n = bnorm(t), has = re => re.test(n);
+  const ids = Object.keys(clubs).filter(id => clubs[id].name);
+  const counties = [...new Set(ids.map(id => clubs[id].county).filter(Boolean))];
+  const county = counties.find(c => n.split(" ").includes(bnorm(c)));
+
+  if (has(/^(hi|hello|hey|hlo|hii+|salam|assalam|yo|good (morning|afternoon|evening))\b/) && n.split(" ").length <= 3)
+    return botSay("Hello! What would you like to know?", BOT_MAIN);
+  if (has(/\b(thanks|thank you|thx|cheers|great|perfect|ok|okay)\b/) && n.split(" ").length <= 3)
+    return botSay("You're welcome! Anything else?", BOT_MAIN);
+
+  if (has(/\b(login|log in|sign in|password|forgot|admin|scorer|score a match|start a match|my club)\b/)) {
+    if (user) return botSay(`You're logged in${myClub().name ? " as <b>" + esc(myClub().name) + "</b>" : ""}. Open <b>My club</b> to edit your profile, sponsors, fixtures and fees, or go to <b>Matches</b> to start scoring. You can change your password from the club menu.`, ["Next matches", "Live scores"]);
+    return botSay("Each club gets its own login from Pitch &amp; Plate. Tap <b>Club login</b> and enter your club email and password. Forgot your password? Ask Pitch &amp; Plate to reset it for you.<div class=\"bl\"><button class=\"bi\" data-ba=\"login\"><span><b>Club login</b><span class=\"sub\">Open the login screen</span></span></button></div>", ["How do I join?"]);
+  }
+  if (has(/\b(join|register|signup|sign up|add my club|list my club|claim|get my club|new club|on the app|onboard)\b/))
+    return botSay("Want your club on Pitch &amp; Plate? Ask Pitch &amp; Plate for your club login. Then you can score matches live, stream to YouTube with the score on screen, post fixtures and news, and show your sponsors. All 46 Cricket Leinster clubs are already listed in <b>Clubs</b>.", ["Find a club", "Sponsor a team"]);
+
+  if (has(/\b(live|score|scores|playing|now|watch|stream|youtube|streaming|on air)\b/) && !has(/\b(how|setup|set up)\b.*\b(stream|camera)\b/)) {
+    const live = liveIds();
+    if (!live.length) return botSay("No matches are live right now. Here's what's coming up next:", ["Next matches", "Latest results"]);
+    const links = live.map(id => { const y = safeUrl((states[id] || {}).yt); return y ? `<a href="${esc(y)}" target="_blank" rel="noopener">▶ Watch ${esc((clubs[id] || {}).short || (clubs[id] || {}).name || "")} on YouTube</a>` : ""; }).filter(Boolean);
+    return botSay(`🔴 Live now:<div class="bl">${live.slice(0, 5).map(id => botMatchItem(id, states[id].match)).join("")}</div>${links.length ? "<br>" + links.join("<br>") : ""}`, ["Next matches", "Latest results"]);
+  }
+  if (has(/\b(fixture|fixtures|next|upcoming|schedule|when|today|tomorrow|weekend|saturday|sunday|playing next)\b/)) {
+    const want = botFindClubs(t)[0];
+    const list = upcoming(want).slice(0, 6);
+    if (!list.length) return botSay(want ? `<b>${esc(clubs[want].name)}</b> hasn't posted any upcoming fixtures yet.` : "No clubs have posted upcoming fixtures yet. Clubs add them from <b>My club</b>.", ["Live scores", "Latest results"]);
+    return botSay(`📅 ${want ? "Next for <b>" + esc(clubs[want].name) + "</b>" : "Coming up"}:<br>${list.map(f => { const c = clubs[f.cid] || {}; return `• <b>${esc(fmtDay(f.date))}${f.time ? " " + esc(f.time) : ""}</b> — ${esc(f.home !== false ? (c.short || c.name) + " v " + f.opp : f.opp + " v " + (c.short || c.name))}${f.ground ? " · " + esc(f.ground) : ""}`; }).join("<br>")}`, ["Live scores", "Find a club"]);
+  }
+  if (has(/\b(result|results|won|win|lost|recent|last match|yesterday|latest)\b/)) {
+    const done = [];
+    Object.keys(states).forEach(id => { const st = states[id]; (st.past || []).slice(0, 2).forEach(m => done.push([id, m])); if (st.match && st.match.status === "done") done.push([id, st.match]); });
+    done.sort((a, b) => String(b[1].date || "").localeCompare(String(a[1].date || "")));
+    if (!done.length) return botSay("No results yet. Open <b>Matches</b> and tap a date in Recent results to see older games.", ["Live scores", "Next matches"]);
+    return botSay(`🏆 Latest results:<div class="bl">${done.slice(0, 4).map(x => botMatchItem(x[0], x[1])).join("")}</div>`, ["Live scores", "Next matches"]);
+  }
+  if (has(/\b(food|order|hungry|eat|restaurant|restaurants|biryani|menu|deliver|delivery|takeaway|kebab|curry|dinner|lunch)\b/)) {
+    const r = Object.keys(RESTAURANTS).map(k => { const x = RESTAURANTS[k]; return `<button class="bi" data-ba="rest" data-id="${esc(k)}"><span class="club-logo" style="background:${x.color};color:#fff;display:grid;place-items:center;border-radius:50%;font-weight:800;font-size:12px">${esc(x.initials)}</span><span><b>${esc(x.name)}</b><span class="sub">${esc(x.area)}</span></span></button>`; }).join("");
+    return botSay(`🍛 Our partner restaurants. Players of sponsored teams get a discount:<div class="bl">${r}</div>`, ["Sponsor a team", "Live scores"]);
+  }
+  if (has(/\b(sponsor|sponsors|sponsorship|partner|advertis\w*|promote|business|price|cost|package)\b/))
+    return botSay("Restaurants and businesses can sponsor a team: their logo shows on the club page and on every live stream, and they get orders from the whole squad. Packages start at €50 a month.<div class=\"bl\"><button class=\"bi\" data-ba=\"partner\"><span><b>See partner packages</b><span class=\"sub\">Listing, Team Sponsor, League Partner</span></span></button></div>", ["Order food", "Find a club"]);
+  if (has(/\b(app|install|download|home screen|alert|alerts|notification|notifications|notify|follow)\b/))
+    return botSay("Add Pitch &amp; Plate to your home screen so it opens like an app. Then open any club in <b>Clubs</b> and tap <b>🔔 Follow for match alerts</b> to hear when they go live, hit a 50 or 100, or win.<div class=\"bl\"><button class=\"bi\" data-ba=\"install\"><span><b>Install the app</b><span class=\"sub\">Step-by-step for your phone</span></span></button></div>", ["Find a club", "Live scores"]);
+  if (has(/\b(stat|stats|player|players|top scorer|average|runs|wickets|table|tables|standings|league|points)\b/))
+    return botSay("Player stats are on each club's page: tap a club in <b>Clubs</b> and scroll to <b>Players</b>. League tables are in <b>Matches</b>, under Recent results.", ["Find a club", "Latest results"]);
+  if (has(/\b(camera|prism|set up stream|setup stream|overlay|go live)\b/))
+    return botSay("Club admins: open <b>My club</b> → club menu to copy your <b>camera link</b> (phone on the boundary) or <b>overlay link</b> (for PRISM, OBS or Moblin). The score on screen updates by itself from the scorer's phone.", ["Club login"]);
+
+  if (county && !botFindClubs(t.replace(new RegExp(county, "i"), "")).length) {
+    const inC = ids.filter(id => clubs[id].county === county).sort((a, b) => clubs[a].name.localeCompare(clubs[b].name));
+    return botSay(`There ${inC.length === 1 ? "is 1 club" : "are " + inC.length + " clubs"} in <b>${esc(county)}</b>:<div class="bl">${inC.slice(0, 6).map(botClubItem).join("")}</div>${inC.length > 6 ? `<div class="bl"><button class="bi" data-ba="county" data-id="${esc(county)}"><span><b>See all ${inC.length} in ${esc(county)}</b></span></button></div>` : ""}`, ["Find a club"]);
+  }
+  const found = botFindClubs(t);
+  if (found.length === 1 || (found.length && bnorm(clubs[found[0]].name).includes(bnorm(t).replace(/\b(cricket|club|cc)\b/g, "").trim()) && bnorm(t).length > 4)) return botClubDetail(found[0], t);
+  if (found.length) return botSay(`I found these clubs. Tap one to open it:<div class="bl">${found.map(botClubItem).join("")}</div>`, ["Find a club"]);
+  if (has(/\bclub|clubs|team|teams|near|nearest|county\b/) || n === "find a club")
+    return botSay(`Type a club name or town (like <b>Lucan</b>, <b>Malahide</b> or <b>Kildare</b>) and I'll find it.${counties.length ? " Or pick a county:" : ""}`, counties.sort().slice(0, 8));
+
+  botSay("Sorry, I didn't get that. Try a club name, a town, or one of these:", BOT_MAIN);
+}
+$("#bot-fab").addEventListener("click", () => botOpen(true));
+$("#bot-close").addEventListener("click", () => botOpen(false));
+$("#bot-form").addEventListener("submit", e => { e.preventDefault(); const i = $("#bot-in"); botAsk(i.value); i.value = ""; });
+$("#bot-log").addEventListener("click", e => {
+  const q = e.target.closest("[data-bq]"); if (q) { botAsk(q.dataset.bq); return; }
+  const a = e.target.closest("[data-ba]"); if (!a) return;
+  const id = a.dataset.id, k = a.dataset.ba;
+  if (k === "club") { botOpen(false); clubView = id; go("clubs"); renderClubs(); }
+  else if (k === "match") { botOpen(false); setFocus(id, true); viewing = null; go("matches"); }
+  else if (k === "county") { botOpen(false); clubView = null; clubCounty = id; clubQ = ""; $("#clubs-q").value = ""; go("clubs"); renderClubs(); }
+  else if (k === "rest") { botOpen(false); showFood("list"); go("food"); openRestaurant(id); }
+  else if (k === "login") { botOpen(false); adminSheet(); }
+  else if (k === "partner") { botOpen(false); partnerSheet(); }
+  else if (k === "install") { botOpen(false); doInstall(); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#bot").classList.contains("on")) botOpen(false); });
+if (MODE) $("#bot-fab").hidden = true;
 </script>
 </body>
 </html>
