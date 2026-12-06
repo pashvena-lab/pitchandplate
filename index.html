@@ -1014,7 +1014,7 @@ function clubProfileHtml(c, canEdit, showBack) {
       ${row("Contact", contactHtml)}
       ${row("WhatsApp", wa ? `<a href="${esc(wa)}" target="_blank" rel="noopener">${esc(c.whatsapp)}</a>` : "")}
     </div>` : ""}
-    ${c.listed && !canEdit ? `<div class="card listed-note"><b>Is this your club?</b><span class="sub">These details come from the Cricket Leinster club finder. Ask Pitch &amp; Plate for your club login to score matches live, stream, post fixtures and show your sponsors.</span></div>` : ""}
+    ${c.listed && !canEdit ? `<div class="card listed-note"><b>Is this your club?</b><span class="sub">These details come from the Cricket Leinster club finder. Ask Pitch &amp; Plate for your club login to score matches live, stream, post fixtures and show your sponsors.</span><a class="btn primary" style="margin-top:10px;text-decoration:none;display:block;text-align:center" href="${esc(ppWa("Hi Pitch & Plate, I would like the login for " + (c.name || "my club") + "."))}" target="_blank" rel="noopener">💬 Message Pitch &amp; Plate</a></div>` : ""}
     ${fixturesBlock(c.id, canEdit)}
     ${newsBlock(c.id, canEdit)}
     ${c.id ? `<div class="card" id="players-${c.id}" style="display:grid;gap:8px"><b style="font-size:16px">Players</b><span class="sub">Loading stats...</span></div>` : ""}
@@ -2831,6 +2831,9 @@ render(); renderRestList(); renderTeams();
 setupSync().then(() => { if (!primed) primeEvents(); });
 
 // ---------- Help bot: answers from the app's own data, no AI service ----------
+const PP_WHATSAPP = "+353899492810";   // Pitch & Plate owner: join, logins, sponsors
+function ppWa(msg) { return `https://wa.me/${PP_WHATSAPP.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}`; }
+function ppWaBtn(msg, label, sub) { return `<div class="bl"><a class="bi" href="${esc(ppWa(msg))}" target="_blank" rel="noopener"><span style="font-size:22px">💬</span><span><b>${esc(label || "Message Pitch & Plate")}</b><span class="sub">${esc(sub || "WhatsApp, usually replies the same day")}</span></span></a></div>`; }
 const BOT_MAIN = ["Live scores", "Next matches", "Latest results", "Find a club", "Order food", "Club login", "Get the app"];
 let botStarted = false;
 const bnorm = t => String(t || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -2902,10 +2905,10 @@ function botReply(t) {
 
   if (has(/\b(login|log in|sign in|password|forgot|admin|scorer|score a match|start a match|my club)\b/)) {
     if (user) return botSay(`You're logged in${myClub().name ? " as <b>" + esc(myClub().name) + "</b>" : ""}. Open <b>My club</b> to edit your profile, sponsors, fixtures and fees, or go to <b>Matches</b> to start scoring. You can change your password from the club menu.`, ["Next matches", "Live scores"]);
-    return botSay("Each club gets its own login from Pitch &amp; Plate. Tap <b>Club login</b> and enter your club email and password. Forgot your password? Ask Pitch &amp; Plate to reset it for you.<div class=\"bl\"><button class=\"bi\" data-ba=\"login\"><span><b>Club login</b><span class=\"sub\">Open the login screen</span></span></button></div>", ["How do I join?"]);
+    return botSay("Each club gets its own login from Pitch &amp; Plate. Tap <b>Club login</b> and enter your club email and password. Forgot your password? Message Pitch &amp; Plate and we'll reset it.<div class=\"bl\"><button class=\"bi\" data-ba=\"login\"><span><b>Club login</b><span class=\"sub\">Open the login screen</span></span></button></div>" + ppWaBtn("Hi Pitch & Plate, I need help with my club login. Club name: ", "Forgot password? Message us"), ["How do I join?"]);
   }
   if (has(/\b(join|register|signup|sign up|add my club|list my club|claim|get my club|new club|on the app|onboard)\b/))
-    return botSay("Want your club on Pitch &amp; Plate? Ask Pitch &amp; Plate for your club login. Then you can score matches live, stream to YouTube with the score on screen, post fixtures and news, and show your sponsors. All 46 Cricket Leinster clubs are already listed in <b>Clubs</b>.", ["Find a club", "Sponsor a team"]);
+    return botSay("Want your club on Pitch &amp; Plate? Ask Pitch &amp; Plate for your club login. Then you can score matches live, stream to YouTube with the score on screen, post fixtures and news, and show your sponsors. All 46 Cricket Leinster clubs are already listed in <b>Clubs</b>." + ppWaBtn("Hi Pitch & Plate, I would like to get my club on the app. Club name: ", "Message Pitch & Plate", "Get your club login on WhatsApp"), ["Find a club", "Sponsor a team"]);
 
   if (has(/\b(live|score|scores|playing|now|watch|stream|youtube|streaming|on air)\b/) && !has(/\b(how|setup|set up)\b.*\b(stream|camera)\b/)) {
     const live = liveIds();
@@ -2931,7 +2934,7 @@ function botReply(t) {
     return botSay(`🍛 Our partner restaurants. Players of sponsored teams get a discount:<div class="bl">${r}</div>`, ["Sponsor a team", "Live scores"]);
   }
   if (has(/\b(sponsor|sponsors|sponsorship|partner|advertis\w*|promote|business|price|cost|package)\b/))
-    return botSay("Restaurants and businesses can sponsor a team: their logo shows on the club page and on every live stream, and they get orders from the whole squad. Packages start at €50 a month.<div class=\"bl\"><button class=\"bi\" data-ba=\"partner\"><span><b>See partner packages</b><span class=\"sub\">Listing, Team Sponsor, League Partner</span></span></button></div>", ["Order food", "Find a club"]);
+    return botSay("Restaurants and businesses can sponsor a team: their logo shows on the club page and on every live stream, and they get orders from the whole squad. Packages start at €50 a month.<div class=\"bl\"><button class=\"bi\" data-ba=\"partner\"><span><b>See partner packages</b><span class=\"sub\">Listing, Team Sponsor, League Partner</span></span></button></div>" + ppWaBtn("Hi Pitch & Plate, I am interested in sponsoring / partnering. Business name: ", "Message Pitch & Plate", "Ask about sponsorship on WhatsApp"), ["Order food", "Find a club"]);
   if (has(/\b(app|install|download|home screen|alert|alerts|notification|notifications|notify|follow)\b/))
     return botSay("Add Pitch &amp; Plate to your home screen so it opens like an app. Then open any club in <b>Clubs</b> and tap <b>🔔 Follow for match alerts</b> to hear when they go live, hit a 50 or 100, or win.<div class=\"bl\"><button class=\"bi\" data-ba=\"install\"><span><b>Install the app</b><span class=\"sub\">Step-by-step for your phone</span></span></button></div>", ["Find a club", "Live scores"]);
   if (has(/\b(stat|stats|player|players|top scorer|average|runs|wickets|table|tables|standings|league|points)\b/))
@@ -2949,7 +2952,7 @@ function botReply(t) {
   if (has(/\bclub|clubs|team|teams|near|nearest|county\b/) || n === "find a club")
     return botSay(`Type a club name or town (like <b>Lucan</b>, <b>Malahide</b> or <b>Kildare</b>) and I'll find it.${counties.length ? " Or pick a county:" : ""}`, counties.sort().slice(0, 8));
 
-  botSay("Sorry, I didn't get that. Try a club name, a town, or one of these:", BOT_MAIN);
+  botSay("Sorry, I didn't get that. Try a club name, a town, or one of these. Or message Pitch &amp; Plate directly:" + ppWaBtn("Hi Pitch & Plate, I have a question: "), BOT_MAIN);
 }
 $("#bot-fab").addEventListener("click", () => botOpen(true));
 $("#bot-close").addEventListener("click", () => botOpen(false));
