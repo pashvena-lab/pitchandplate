@@ -1,0 +1,9 @@
+# Pitch & Plate is a plain static site: no build step.
+[build]
+  publish = "."
+  command = ""
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

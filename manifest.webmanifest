@@ -1,0 +1,30 @@
+{
+  "name": "Pitch & Plate",
+  "short_name": "Pitch & Plate",
+  "description": "Live scores, streams, clubs and food for Irish club cricket",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f4f1",
+  "theme_color": "#0f6b3e",
+  "icons": [
+    {
+      "src": "https://hfjepyebivaubqhntdpy.supabase.co/storage/v1/object/public/app/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://hfjepyebivaubqhntdpy.supabase.co/storage/v1/object/public/app/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://hfjepyebivaubqhntdpy.supabase.co/storage/v1/object/public/app/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
