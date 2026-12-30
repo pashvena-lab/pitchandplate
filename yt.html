@@ -13,7 +13,7 @@
 // The app loads this page instead, and this page embeds the video from pitchandplate.netlify.app.
 (function () {
   var p = new URLSearchParams(location.search);
-  var v = p.get("v") || "", c = p.get("channel") || "", q = "autoplay=1&mute=1&playsinline=1&rel=0";
+  var v = p.get("v") || "", c = p.get("channel") || "", q = "autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin=" + encodeURIComponent(location.origin);
   var src = "";
   if (/^[\w-]{11}$/.test(v)) src = "https://www.youtube.com/embed/" + v + "?" + q;
   else if (/^UC[\w-]{22}$/.test(c)) {
@@ -31,6 +31,9 @@
   f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
   f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin";
   document.body.appendChild(f);
+  // Phones ignore autoplay in the link, so tell the player to mute and play once it has loaded.
+  function send() { try { ["mute", "playVideo"].forEach(function (func) { f.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "*"); }); } catch (e) {} }
+  f.onload = function () { send(); [700, 1500, 3000, 6000].forEach(function (t) { setTimeout(send, t); }); };
   }
 })();
 </script>
