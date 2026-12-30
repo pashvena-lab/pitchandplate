@@ -8,9 +8,9 @@ The Pitch & Plate website wrapped as an iPhone app (Capacitor). The club taps **
 |---|---|---|
 | Website (the whole app) | `../index.html` | Scoring, clubs and food, plus it **draws the score bar** as a 1280×720 transparent PNG after every ball |
 | App shell | `package.json`, `capacitor.config.json`, `copy-web.js` | Packages the website into an iPhone app |
-| Plugin bridge | `ios-native/PPStreamPlugin.swift` | Web calls `PPStream.start / setOverlay / switchCamera / setMuted / show / stop` |
-| Camera + streamer | `ios-native/PPStreamViewController.swift` | Opens the camera, lays the score PNG on top, and sends it to YouTube with **HaishinKit** |
-| Registers the plugin | `ios-native/MainViewController.swift` | Tells Capacitor about the plugin |
+| Plugin bridge | `ios-native/CapacitorView.swift` | Web calls `PPStream.start / setOverlay / switchCamera / setMuted / show / stop` |
+| Camera + streamer | `ios-native/CapacitorView.swift` | Opens the camera, lays the score PNG on top, and sends it to YouTube with **HaishinKit** |
+| Registers the plugin | `ios-native/CapacitorView.swift` | Tells Capacitor about the plugin |
 
 Video settings: 1280×720, 30 fps, 2.5 Mbps, keyframe every 2 s, AAC 128 kbps. If the signal drops, it reconnects automatically at 1.5 Mbps.
 
@@ -39,20 +39,18 @@ Video settings: 1280×720, 30 fps, 2.5 Mbps, keyframe every 2 s, AAC 128 kbps. I
    npx cap open ios
    ```
    Xcode opens.
-3. **Add HaishinKit** (the streaming engine)
-   Xcode → **File → Add Package Dependencies…** → paste `https://github.com/shogo4405/HaishinKit.swift` → Dependency rule **Up to Next Minor Version: 1.9.0** → **Add Package** → tick **HaishinKit** for target **App**.
-4. **Copy the 3 Swift files into the iPhone project**
+3. **Add HaishinKit 2** (the streaming engine)
+   Xcode → **File → Add Package Dependencies…** → paste `https://github.com/shogo4405/HaishinKit.swift` → Dependency Rule **Up to Next Major Version: 2.3.3** → **Add Package** → set **HaishinKit** and **RTMPHaishinKit** to target **App** (all others **None**).
+   HaishinKit 1.9 does not build with Xcode 26, so use 2.3 or newer.
+4. **Put in the streaming code and the camera/mic permissions** (paste in Terminal):
    ```bash
-   cp ~/Downloads/pitchandplate-main/app/ios-native/*.swift ~/Downloads/pitchandplate-main/app/ios/App/App/
+   cd ~/Downloads/pitchandplate-main/app && cp ios-native/CapacitorView.swift ios/App/App/CapacitorView.swift && cd ios/App/App && plutil -insert NSCameraUsageDescription -string "Pitch and Plate uses the camera to stream your match live." Info.plist ; plutil -insert NSMicrophoneUsageDescription -string "Pitch and Plate records ground sound for the live stream." Info.plist ; echo DONE
    ```
-5. **Use the new main screen and add the permissions** (Capacitor 9 uses SwiftUI, so there is no storyboard). Paste this in Terminal:
-   ```bash
-   cd ~/Downloads/pitchandplate-main/app/ios/App/App && sed -i '' 's/        CAPBridgeViewController()/        MainViewController()/' CapacitorView.swift && plutil -insert NSCameraUsageDescription -string "Pitch and Plate uses the camera to stream your match live." Info.plist && plutil -insert NSMicrophoneUsageDescription -string "Pitch and Plate records ground sound for the live stream." Info.plist && echo DONE
-   ```
-6. **Add the 3 Swift files to Xcode**: right-click the grey **App** folder → **Add Files to "App"…** → select `MainViewController.swift`, `PPStreamPlugin.swift` and `PPStreamViewController.swift` → target **App** → **Add**.
-7. **Signing**
+   `ios-native/CapacitorView.swift` is one file with everything: the main screen, the plugin and the camera streamer.
+5. **Build**: in Xcode press **⌘B**. It should say **Build Succeeded**.
+6. **Signing**
    Click **App** (blue icon) → **Signing & Capabilities** → Team: your Apple ID.
-8. **Run on the iPhone**
+7. **Run on the iPhone**
    Plug in the iPhone, choose it at the top of Xcode, and press **▶ Run**.
    On the iPhone (first time only): **Settings → Privacy & Security → Developer Mode → On**. With a free Apple ID, also go to **Settings → General → VPN & Device Management → Trust**.
 
@@ -79,7 +77,7 @@ Then press **▶ Run** in Xcode again.
 
 | Problem | Fix |
 |---|---|
-| Xcode errors in `PPStreamViewController.swift` | Check that HaishinKit is **1.9.x**. Version 2.x changed its API, so choose "Up to Next Minor: 1.9.0". |
+| "Command SwiftCompile failed" inside HaishinKit | HaishinKit 1.9 is too old for Xcode 26. Remove it and add **2.3.3** (Up to Next Major) with **HaishinKit** + **RTMPHaishinKit**. |
 | "PPStream is not implemented" | Step 5 was missed: `CapacitorView.swift` must return `MainViewController()` |
 | Camera is black | Step 6 was missed, or permission was refused: iPhone **Settings → Pitch & Plate → Camera / Microphone** |
 | Status stays on "Connecting" | Wrong stream key, or live streaming isn't enabled on the YouTube channel yet (24 h wait) |
