@@ -3350,7 +3350,7 @@ const glImgs = {};
 function glImg(src) {
   if (!src) return null;
   let im = glImgs[src];
-  if (!im) { im = glImgs[src] = new Image(); im.onload = () => glPush(true); im.src = src; }
+  if (!im) { im = glImgs[src] = new Image(); im.onload = () => { glPush(true); glPreview(); }; im.src = src; }
   return im.complete && im.naturalWidth ? im : null;
 }
 function glLogo(x, sp, a, b, size) {
@@ -3393,9 +3393,10 @@ setInterval(() => {
 function drawAdBreak(x, W, H, T) {
   const pool = adPool(); if (!pool.length) return;
   const sp = pool[adBreakIdx % pool.length];
-  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, T.bar); g.addColorStop(1, T.bar2);
+  const bg = glImg("stream-bg.jpg");
+  if (bg) { const r = Math.max(W / bg.naturalWidth, H / bg.naturalHeight); x.drawImage(bg, (W - bg.naturalWidth * r) / 2, (H - bg.naturalHeight * r) / 2, bg.naturalWidth * r, bg.naturalHeight * r); }
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, T.bar); g.addColorStop(.55, T.bar + "e6"); g.addColorStop(1, T.bar2 + (bg ? "99" : ""));
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.fillStyle = "rgba(255,255,255,.08)"; x.beginPath(); x.arc(W - 120, 120, 320, 0, Math.PI * 2); x.fill();
   const cx = 150, cy = 150, size = 300;
   glLogo(x, sp, cx, cy, size);
   const tx = cx + size + 60, tw = W - tx - 80;
@@ -3419,12 +3420,12 @@ function drawAdBanner(x, sp, left, bottom, T) {
   if (sp.offer) { x.fillStyle = "#374151"; glFit(x, sp.offer, tw, 20, 600); x.fillText(sp.offer, tx, y + 86); }
 }
 
-function drawStreamOverlay(cv = glCanvas) {
+function drawStreamOverlay(cv = glCanvas, demo) {
   const x = cv.getContext("2d"), W = cv.width, H = cv.height, T = GL_THEMES[glTheme] || GL_THEMES.pitch;
   x.clearRect(0, 0, W, H);
   const m = match, inn = typeof I === "function" ? I() : null, sp = m ? spInfo(m) : null;
   const barH = 92, y = H - barH - 26, left = 28, width = W - 56;
-  const live = cv === glCanvas, inBreak = live && adBreakOn(), banner = live && !inBreak && adNow && Date.now() < adUntil ? adNow : null;
+  const live = cv === glCanvas, inBreak = live ? adBreakOn() : demo === "break", banner = !inBreak && (live ? (adNow && Date.now() < adUntil ? adNow : null) : demo === "ad" && adMode !== "off" ? adPool()[0] : null);
   if (inBreak) drawAdBreak(x, W, H, T);
 
   // main bar
@@ -3543,6 +3544,7 @@ async function glSheet() {
   openSheet(`<h3 style="margin:0">🔴 Go live on YouTube</h3>
     <span class="sub">${NATIVE ? "Streams this phone's camera with the score on screen, straight to YouTube. Everyone watching on YouTube sees the score bar. <b>Stay in the app while live:</b> iPhone pauses the camera if you switch apps (it reconnects when you come back)." : "This works in the <b>Pitch &amp; Plate iPhone app</b>. Here is a preview of how the score will look on your stream."}</span>
     <div class="gl-prev"><canvas id="gl-prev"></canvas></div>
+    <div class="ad-modes"><button class="chip" data-gl-prev="ad">Preview: score + ad</button><button class="chip" data-gl-prev="score">Score only</button><button class="chip" data-gl-prev="break">Ad break</button></div>
     <b>Score bar style</b>
     <div class="gl-themes">${Object.keys(GL_THEMES).map(k => `<button data-gl-theme="${k}" class="${k === glTheme ? "on" : ""}"><i style="background:${GL_THEMES[k].bar2}"></i>${GL_THEMES[k].name}</button>`).join("")}</div>
     <b>Sponsor ads on the stream</b>
@@ -3555,7 +3557,16 @@ async function glSheet() {
     <button class="btn" id="close-modal">Close</button>`);
   glPreview();
 }
-function glPreview() { const c = $("#gl-prev"); if (!c) return; c.width = 1280; c.height = 720; drawStreamOverlay(c); }
+let glPrevMode = "ad";
+function glPreview() {
+  const c = $("#gl-prev"); if (!c) return;
+  c.width = 1280; c.height = 720;
+  const x = c.getContext("2d"), bg = glImg("stream-bg.jpg");
+  if (bg) x.drawImage(bg, 0, 0, 1280, 720); else { x.fillStyle = "#2f6b45"; x.fillRect(0, 0, 1280, 720); }
+  const o = document.createElement("canvas"); o.width = 1280; o.height = 720;
+  x.drawImage(drawStreamOverlay(o, glPrevMode), 0, 0);
+  document.querySelectorAll("[data-gl-prev]").forEach(b => b.classList.toggle("on", b.dataset.glPrev === glPrevMode));
+}
 function glSetStatus(t) { glState = t; const st = $("#gl-status"); if (st) { st.textContent = t; st.classList.remove("live"); } }
 async function glStart() {
   let url = YT_RTMP, key = ($("#gl-key") && $("#gl-key").value || "").trim();
@@ -3615,6 +3626,7 @@ if (PPStream) {
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "menu-golive") { closeSheet(); setTimeout(glSheet, 50); }
+  else if (b.dataset.glPrev) { glPrevMode = b.dataset.glPrev; glPreview(); }
   else if (b.dataset.adMode) { adMode = b.dataset.adMode; try { localStorage.setItem("pp-ad-mode", adMode); } catch (er) {} document.querySelectorAll("[data-ad-mode]").forEach(x => x.classList.toggle("on", x === b)); if (adMode !== "off" && glLive) adShow(adNext()); }
   else if (b.dataset.glTheme) { glTheme = b.dataset.glTheme; try { localStorage.setItem("pp-gl-theme", glTheme); } catch (er) {} document.querySelectorAll("[data-gl-theme]").forEach(x => x.classList.toggle("on", x === b)); glPreview(); glPush(true); }
   else if (b.id === "gl-start") glStart();
