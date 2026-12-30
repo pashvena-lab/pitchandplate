@@ -1773,10 +1773,14 @@ function findMatch(cid, key) {
 
 // ---------- YouTube ----------
 function ytId(u) { const r = (u || "").match(/(?:youtu\.be\/|[?&]v=|\/live\/|\/embed\/|\/shorts\/)([\w-]{11})/); return r ? r[1] : null; }
+// A channel's "live now" link: https://www.youtube.com/channel/UC…/live — always plays whatever that channel is streaming.
+function ytChan(u) { const r = (u || "").trim().match(/(?:^|channel\/|channel=)(UC[\w-]{22})(?![\w-])/); return r ? r[1] : null; }
+function ytOk(u) { return !!(ytId(u) || ytChan(u)); }
+function ytEmbed(u, q) { const id = ytId(u); if (id) return `https://www.youtube.com/embed/${id}?${q}`; const c = ytChan(u); return c ? `https://www.youtube.com/embed/live_stream?channel=${c}&${q}` : ""; }
 function renderStream() {
-  const id = ytId(ytUrl), f = $("#yt"), st = $("#stream");
+  const id = ytOk(ytUrl), f = $("#yt"), st = $("#stream");
   if (id && !camStream) {
-    const src = `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&playsinline=1&rel=0`;
+    const src = ytEmbed(ytUrl, "autoplay=1&mute=1&playsinline=1&rel=0");
     if (f.dataset.src !== src) { f.src = src; f.dataset.src = src; }
     f.hidden = false; st.classList.add("has-yt");
   } else {
@@ -2001,7 +2005,7 @@ document.addEventListener("click", e => {
   else if (t.id === "close-modal") closeSheet();
   else if (t.id === "partner-btn") partnerSheet();
   else if (t.id === "admin-btn") adminSheet();
-  else if (t.id === "yt-save") { ytUrl = $("#yt-input").value.trim(); if (ytUrl && !ytId(ytUrl)) { syncNote("That doesn't look like a YouTube link. Copy it from YouTube's Share button.", true); return; } if (match) match.yt = ytUrl; render(); push(); syncNote(!sb ? "Saved on this phone only. The database is not connected." : ytUrl ? "Link saved. Everyone with the app now sees the stream." : "Link removed.", !sb); }
+  else if (t.id === "yt-save") { ytUrl = $("#yt-input").value.trim(); if (ytUrl && !ytOk(ytUrl)) { syncNote("That doesn't look like a YouTube link. Copy it from YouTube's Share button.", true); return; } if (match) match.yt = ytUrl; render(); push(); syncNote(!sb ? "Saved on this phone only. The database is not connected." : ytUrl ? "Link saved. Everyone with the app now sees the stream." : "Link removed.", !sb); }
   else if (t.id === "yt-clear") { ytUrl = ""; if (match) match.yt = ""; $("#yt-input").value = ""; render(); push(); syncNote("Link removed."); }
   else if (t.id === "cast-go") startCast();
 });
@@ -3094,6 +3098,8 @@ const _glPlayPops = playPops;
 playPops = function () { if (glLive && popQueue.length && !popBusy) { glPop = popQueue[0]; glPopUntil = Date.now() + 3200; glPush(); setTimeout(() => glPush(), 3300); } return _glPlayPops.apply(this, arguments); };
 
 function glKeyName() { return "pp-yt-key-" + (myClubId || focus || "x"); }
+function glChName() { return "pp-yt-ch-" + (myClubId || focus || "x"); }
+function glGetCh() { try { return localStorage.getItem(glChName()) || ""; } catch (e) { return ""; } }
 function glGetKey() { try { return localStorage.getItem(glKeyName()) || ""; } catch (e) { return ""; } }
 let glYT = { configured: false, signedIn: false, channel: "" }, glBroadcast = "", glPrivacy = (() => { try { return localStorage.getItem("pp-gl-privacy") || "public"; } catch (e) { return "public"; } })();
 async function glRefreshYT() {
@@ -3114,7 +3120,8 @@ async function glSheet() {
         <button class="btn" id="gl-yt-out">Disconnect YouTube</button></div>`
     : `<div class="card" style="display:grid;gap:8px;padding:12px"><b>▶️ Connect YouTube once</b><span class="sub">Sign in with the Google account that owns your club's YouTube channel. After that, Go live is one tap: no stream keys.</span>
         ${glYT.configured ? `<button class="btn primary" id="gl-yt-in">Sign in with YouTube</button>` : `<span class="sub" style="color:var(--amber)">YouTube sign-in is not set up in this build yet. Use a stream key below for now.</span>`}</div>`;
-  const keyBlock = NATIVE && !glYT.signedIn ? `<div class="field"><label for="gl-key">Or paste a YouTube stream key</label><input id="gl-key" type="password" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" value="${esc(key)}"><span class="sub">YouTube Studio → Create → Go live → Stream → copy the <b>Stream key</b>. Never share it.</span></div>` : "";
+  const keyBlock = NATIVE && !glYT.signedIn ? `<div class="field"><label for="gl-key">Or paste a YouTube stream key</label><input id="gl-key" type="password" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" value="${esc(key)}"><span class="sub">YouTube Studio → Create → Go live → Stream → copy the <b>Stream key</b>. Never share it.</span></div>
+    <div class="field"><label for="gl-ch">Your YouTube channel ID (once)</label><input id="gl-ch" autocomplete="off" placeholder="UC…" value="${esc(glGetCh())}"><span class="sub">So the live video shows on the website by itself. Find it at <b>youtube.com/account_advanced</b> → <b>Channel ID</b> (starts with UC). Safe to share.</span></div>` : "";
   openSheet(`<h3 style="margin:0">🔴 Go live on YouTube</h3>
     <span class="sub">${NATIVE ? "Streams this phone's camera with the score on screen, straight to YouTube. Everyone watching on YouTube sees the score bar." : "This works in the <b>Pitch &amp; Plate iPhone app</b>. Here is a preview of how the score will look on your stream."}</span>
     <div class="gl-prev"><canvas id="gl-prev"></canvas></div>
@@ -3143,6 +3150,10 @@ async function glStart() {
   } else {
     if (key.length < 8) { toast("Sign in with YouTube, or paste your stream key."); return; }
     try { localStorage.setItem(glKeyName(), key); } catch (e) {}
+    const chIn = ($("#gl-ch") && $("#gl-ch").value || "").trim(), ch = ytChan(chIn);
+    if (chIn && !ch) { toast("Channel ID should start with UC (24 characters)."); return; }
+    try { localStorage.setItem(glChName(), ch || ""); } catch (e) {}
+    if (ch) { ytUrl = `https://www.youtube.com/channel/${ch}/live`; if (match) match.yt = ytUrl; render(); push(); }
   }
   glSetStatus("Connecting…");
   try {
