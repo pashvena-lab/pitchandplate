@@ -173,6 +173,8 @@ final class PPStreamViewController: UIViewController {
     private var stopping = false
     private var muted = false
     private var statusTask: Task<Void, Never>?
+    private var isConnecting = false
+    private var wasLive = false
 
     private let statusLabel = UILabel()
     private let muteButton = UIButton(type: .system)
@@ -221,7 +223,8 @@ final class PPStreamViewController: UIViewController {
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
             bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
-            statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 110)
+            statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 110),
+            statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 320)
         ])
     }
 
@@ -321,46 +324,65 @@ final class PPStreamViewController: UIViewController {
     }
 
     private func connect() async {
-        guard !stopping else { return }
+        guard !stopping, !isConnecting else { return }
+        isConnecting = true
+        defer { isConnecting = false }
+        if retries > 0 { try? await connection.close() }
         do {
             _ = try await connection.connect(serverURL)
+        } catch {
+            await reconnect(reason: "Can't reach YouTube: \(Self.describe(error))")
+            return
+        }
+        do {
             _ = try await stream.publish(streamKey)
             retries = 0
+            wasLive = true
             report("live")
         } catch {
-            await reconnect()
+            await reconnect(reason: "YouTube refused the stream key: \(Self.describe(error))")
         }
     }
 
-    /// If YouTube drops the connection, try again.
+    private static func describe(_ error: Error) -> String {
+        let text = String(describing: error)
+        return text.count > 140 ? String(text.prefix(140)) + "…" : text
+    }
+
+    /// If YouTube drops the connection after we were live, try again.
     private func watchConnection() {
         statusTask?.cancel()
         statusTask = Task { [weak self] in
             guard let self else { return }
             for await status in await self.connection.status {
                 if self.stopping { return }
-                if status.code == RTMPConnection.Code.connectClosed.rawValue || status.code == RTMPConnection.Code.connectFailed.rawValue {
-                    await self.reconnect()
+                if self.wasLive, !self.isConnecting,
+                   status.code == RTMPConnection.Code.connectClosed.rawValue || status.code == RTMPConnection.Code.connectFailed.rawValue {
+                    self.wasLive = false
+                    await self.reconnect(reason: "Connection dropped")
                 }
             }
         }
     }
 
     /// Weak signal at the ground: wait, lower the quality, try again (up to 10 times).
-    private func reconnect() async {
+    private func reconnect(reason: String) async {
         guard !stopping else { return }
         retries += 1
-        if retries > 10 { report("error: lost connection"); return }
-        report("reconnecting")
+        if retries > 10 { report("error: \(reason)"); return }
+        report("reconnecting: \(reason)")
         var video = await stream.videoSettings
         video.bitRate = min(video.bitRate, 1_500_000)
         try? await stream.setVideoSettings(video)
         try? await Task.sleep(nanoseconds: UInt64(min(retries * 2, 10)) * 1_000_000_000)
+        isConnecting = false
         await connect()
     }
 
     private func report(_ state: String) {
-        statusLabel.text = state == "live" ? "● LIVE" : state.capitalized
+        statusLabel.text = state == "live" ? "● LIVE" : state.prefix(1).uppercased() + state.dropFirst()
+        statusLabel.numberOfLines = 3
+        statusLabel.adjustsFontSizeToFitWidth = true
         statusLabel.textColor = state == "live" ? UIColor(red: 1, green: 0.3, blue: 0.3, alpha: 1) : .white
         onStatus?(state)
     }
