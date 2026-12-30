@@ -271,6 +271,37 @@ final class PPStreamViewController: UIViewController {
             watchConnection()
             await connect()
         }
+
+        // iPhone stops the camera when you leave the app. When you come back, restart it and reconnect.
+        NotificationCenter.default.removeObserver(self)
+        NotificationCenter.default.addObserver(self, selector: #selector(appWentAway), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appCameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    private var wentAway = false
+
+    @objc private func appWentAway() {
+        guard !stopping, !serverURL.isEmpty else { return }
+        wentAway = true
+    }
+
+    @objc private func appCameBack() {
+        guard !stopping, !serverURL.isEmpty, wentAway else { return }
+        wentAway = false
+        report("reconnecting: back in the app")
+        Task {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try? session.setActive(true)
+            try? await mixer.attachVideo(camera(position), track: 0)
+            try? await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
+            await mixer.startRunning()
+            // Start a fresh connection; YouTube carries on in the same live video if it's within a few minutes.
+            wasLive = false
+            isConnecting = false
+            retries = 1          // makes connect() close the old connection first
+            await connect()
+        }
     }
 
     /// The score bar layer: a full-frame transparent picture laid over the camera.
@@ -310,6 +341,7 @@ final class PPStreamViewController: UIViewController {
 
     func stopStreaming() {
         stopping = true
+        NotificationCenter.default.removeObserver(self)
         statusTask?.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         Task {
