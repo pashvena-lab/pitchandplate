@@ -5,6 +5,9 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import VideoToolbox
+import AuthenticationServices
+import CryptoKit
+import Security
 import Capacitor
 import HaishinKit
 import RTMPHaishinKit
@@ -37,7 +40,12 @@ public class PPStreamPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "switchCamera", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setMuted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "show", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ytStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ytSignIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ytSignOut", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ytCreateLive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ytEndLive", returnType: CAPPluginReturnPromise)
     ]
 
     private var streamVC: PPStreamViewController?
@@ -91,6 +99,51 @@ public class PPStreamPlugin: CAPPlugin, CAPBridgedPlugin {
             if vc.presentingViewController == nil {
                 self.bridge?.viewController?.present(vc, animated: true) { call.resolve() }
             } else { call.resolve() }
+        }
+    }
+
+    // MARK: YouTube account (sign in once, then Go live creates the YouTube event by itself)
+
+    @objc func ytStatus(_ call: CAPPluginCall) {
+        let yt = PPYouTube.shared
+        call.resolve(["configured": !yt.clientID.isEmpty, "signedIn": yt.isSignedIn, "channel": yt.channelTitle ?? ""])
+    }
+
+    @objc func ytSignIn(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            do {
+                PPYouTube.shared.anchor = self.bridge?.viewController?.view.window
+                let channel = try await PPYouTube.shared.signIn()
+                call.resolve(["channel": channel])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func ytSignOut(_ call: CAPPluginCall) {
+        PPYouTube.shared.signOut()
+        call.resolve()
+    }
+
+    @objc func ytCreateLive(_ call: CAPPluginCall) {
+        let title = call.getString("title") ?? "Pitch & Plate live cricket"
+        let privacy = call.getString("privacy") ?? "public"
+        Task {
+            do {
+                let info = try await PPYouTube.shared.createLive(title: title, privacy: privacy)
+                call.resolve(info)
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func ytEndLive(_ call: CAPPluginCall) {
+        let id = call.getString("broadcastId") ?? ""
+        Task {
+            await PPYouTube.shared.endLive(broadcastId: id)
+            call.resolve()
         }
     }
 
@@ -342,5 +395,254 @@ final class PPStreamViewController: UIViewController {
         b.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         b.layer.cornerRadius = 14
         b.contentEdgeInsets = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+    }
+}
+
+
+// MARK: - YouTube sign-in and live events (YouTube Data API v3, OAuth with PKCE, no server needed)
+
+enum PPYTError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self { case .message(let m): return m }
+    }
+}
+
+/// Stores the YouTube sign-in safely in the iPhone Keychain.
+enum PPKeychain {
+    private static let service = "ie.pitchandplate.youtube"
+
+    private static func base(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    static func set(_ value: String?, for account: String) {
+        SecItemDelete(base(account) as CFDictionary)
+        guard let value else { return }
+        var add = base(account)
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func get(_ account: String) -> String? {
+        var query = base(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+final class PPYouTube: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = PPYouTube()
+
+    weak var anchor: UIWindow?
+    private var session: ASWebAuthenticationSession?
+    private var accessToken: String?
+    private var accessExpiry = Date.distantPast
+    private let defaults = UserDefaults.standard
+
+    /// iOS OAuth client ID from Google Cloud, saved in Info.plist as PPGoogleClientID.
+    var clientID: String { (Bundle.main.object(forInfoDictionaryKey: "PPGoogleClientID") as? String ?? "").trimmingCharacters(in: .whitespaces) }
+    private var redirectScheme: String { clientID.split(separator: ".").reversed().joined(separator: ".") }
+    private var redirectURI: String { redirectScheme + ":/oauth2redirect" }
+
+    var isSignedIn: Bool { PPKeychain.get("refresh") != nil }
+    var channelTitle: String? { defaults.string(forKey: "pp.yt.channel") }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        anchor ?? ASPresentationAnchor()
+    }
+
+    // MARK: Sign in / out
+
+    @MainActor
+    func signIn() async throws -> String {
+        guard !clientID.isEmpty else { throw PPYTError.message("YouTube sign-in is not set up yet (PPGoogleClientID is missing in Info.plist).") }
+        let verifier = Self.randomString(64)
+        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var comps = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        comps.queryItems = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "https://www.googleapis.com/auth/youtube"),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "access_type", value: "offline"),
+            URLQueryItem(name: "prompt", value: "consent")
+        ]
+        guard let authURL = comps.url else { throw PPYTError.message("Could not start sign-in.") }
+
+        let callback: URL = try await withCheckedThrowingContinuation { cont in
+            let s = ASWebAuthenticationSession(url: authURL, callbackURLScheme: redirectScheme) { url, error in
+                if let url { cont.resume(returning: url) }
+                else { cont.resume(throwing: PPYTError.message("YouTube sign-in was cancelled.")) }
+            }
+            s.presentationContextProvider = self
+            s.prefersEphemeralWebBrowserSession = false
+            self.session = s
+            if !s.start() { cont.resume(throwing: PPYTError.message("Could not open the Google sign-in page.")) }
+        }
+
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let err = items.first(where: { $0.name == "error" })?.value { throw PPYTError.message("Google said: \(err)") }
+        guard let code = items.first(where: { $0.name == "code" })?.value else { throw PPYTError.message("No sign-in code came back from Google.") }
+
+        let tokens = try await tokenRequest([
+            "code": code,
+            "client_id": clientID,
+            "redirect_uri": redirectURI,
+            "grant_type": "authorization_code",
+            "code_verifier": verifier
+        ])
+        guard let refresh = tokens["refresh_token"] as? String else { throw PPYTError.message("Google did not return a long-term sign-in. Please try again.") }
+        PPKeychain.set(refresh, for: "refresh")
+        saveAccess(tokens)
+
+        let channel = try await fetchChannelTitle()
+        defaults.set(channel, forKey: "pp.yt.channel")
+        return channel
+    }
+
+    func signOut() {
+        PPKeychain.set(nil, for: "refresh")
+        accessToken = nil
+        accessExpiry = .distantPast
+        for key in ["pp.yt.channel", "pp.yt.streamId", "pp.yt.ingest", "pp.yt.key"] { defaults.removeObject(forKey: key) }
+    }
+
+    // MARK: Live events
+
+    /// Creates a YouTube live event, links our camera stream to it and returns where to send the video.
+    func createLive(title: String, privacy: String) async throws -> [String: Any] {
+        var stream = try await reusableStream()
+        let start = ISO8601DateFormatter().string(from: Date())
+        let broadcast = try await api("POST", "liveBroadcasts", ["part": "snippet,status,contentDetails"], [
+            "snippet": ["title": String(title.prefix(100)), "scheduledStartTime": start],
+            "status": ["privacyStatus": privacy, "selfDeclaredMadeForKids": false],
+            "contentDetails": ["enableAutoStart": true, "enableAutoStop": true, "latencyPreference": "low",
+                               "monitorStream": ["enableMonitorStream": false]]
+        ])
+        guard let broadcastId = broadcast["id"] as? String else { throw PPYTError.message("YouTube did not create the live event.") }
+        do {
+            _ = try await api("POST", "liveBroadcasts/bind", ["id": broadcastId, "part": "id,contentDetails", "streamId": stream.id], nil)
+        } catch {
+            // The saved camera stream may have been deleted on YouTube: make a new one and try once more.
+            for key in ["pp.yt.streamId", "pp.yt.ingest", "pp.yt.key"] { defaults.removeObject(forKey: key) }
+            stream = try await reusableStream()
+            _ = try await api("POST", "liveBroadcasts/bind", ["id": broadcastId, "part": "id,contentDetails", "streamId": stream.id], nil)
+        }
+        return ["url": stream.url, "key": stream.key, "broadcastId": broadcastId, "watchUrl": "https://youtu.be/\(broadcastId)"]
+    }
+
+    func endLive(broadcastId: String) async {
+        guard !broadcastId.isEmpty else { return }
+        _ = try? await api("POST", "liveBroadcasts/transition", ["broadcastStatus": "complete", "id": broadcastId, "part": "status"], nil)
+    }
+
+    private func reusableStream() async throws -> (id: String, url: String, key: String) {
+        if let id = defaults.string(forKey: "pp.yt.streamId"), let url = defaults.string(forKey: "pp.yt.ingest"), let key = defaults.string(forKey: "pp.yt.key") {
+            return (id, url, key)
+        }
+        let s = try await api("POST", "liveStreams", ["part": "snippet,cdn,contentDetails"], [
+            "snippet": ["title": "Pitch & Plate camera"],
+            "cdn": ["frameRate": "30fps", "ingestionType": "rtmp", "resolution": "720p"],
+            "contentDetails": ["isReusable": true]
+        ])
+        guard let id = s["id"] as? String,
+              let cdn = s["cdn"] as? [String: Any],
+              let info = cdn["ingestionInfo"] as? [String: Any],
+              let url = info["ingestionAddress"] as? String,
+              let key = info["streamName"] as? String else { throw PPYTError.message("YouTube did not return a stream key.") }
+        defaults.set(id, forKey: "pp.yt.streamId")
+        defaults.set(url, forKey: "pp.yt.ingest")
+        defaults.set(key, forKey: "pp.yt.key")
+        return (id, url, key)
+    }
+
+    private func fetchChannelTitle() async throws -> String {
+        let r = try await api("GET", "channels", ["part": "snippet", "mine": "true"], nil)
+        let items = r["items"] as? [[String: Any]] ?? []
+        guard let snippet = items.first?["snippet"] as? [String: Any], let title = snippet["title"] as? String else {
+            throw PPYTError.message("This Google account has no YouTube channel yet. Create one on YouTube first.")
+        }
+        return title
+    }
+
+    // MARK: Network helpers
+
+    private func validAccessToken() async throws -> String {
+        if let token = accessToken, accessExpiry > Date().addingTimeInterval(60) { return token }
+        guard let refresh = PPKeychain.get("refresh") else { throw PPYTError.message("Sign in to YouTube first.") }
+        do {
+            let tokens = try await tokenRequest(["client_id": clientID, "refresh_token": refresh, "grant_type": "refresh_token"])
+            saveAccess(tokens)
+        } catch {
+            signOut()
+            throw PPYTError.message("Your YouTube sign-in has expired. Please sign in again.")
+        }
+        guard let token = accessToken else { throw PPYTError.message("Sign in to YouTube first.") }
+        return token
+    }
+
+    private func saveAccess(_ tokens: [String: Any]) {
+        accessToken = tokens["access_token"] as? String
+        let seconds = (tokens["expires_in"] as? Double) ?? Double(tokens["expires_in"] as? Int ?? 3600)
+        accessExpiry = Date().addingTimeInterval(seconds)
+    }
+
+    private func tokenRequest(_ form: [String: String]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var comps = URLComponents()
+        comps.queryItems = form.map { URLQueryItem(name: $0.key, value: $0.value) }
+        req.httpBody = (comps.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if let http = response as? HTTPURLResponse, http.statusCode >= 300 {
+            throw PPYTError.message((json["error_description"] as? String) ?? (json["error"] as? String) ?? "Google sign-in failed (\(http.statusCode)).")
+        }
+        return json
+    }
+
+    private func api(_ method: String, _ path: String, _ query: [String: String], _ body: [String: Any]?) async throws -> [String: Any] {
+        let token = try await validAccessToken()
+        var comps = URLComponents(string: "https://www.googleapis.com/youtube/v3/\(path)")!
+        comps.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if let http = response as? HTTPURLResponse, http.statusCode >= 300 {
+            let err = json["error"] as? [String: Any]
+            var message = (err?["message"] as? String) ?? "YouTube error \(http.statusCode)."
+            if message.lowercased().contains("live streaming") || message.lowercased().contains("not enabled") {
+                message = "Live streaming is not switched on for this YouTube channel yet. Open YouTube Studio → Create → Go live once (it can take 24 hours the first time)."
+            }
+            throw PPYTError.message(message)
+        }
+        return json
+    }
+
+    private static func randomString(_ length: Int) -> String {
+        let chars = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        var bytes = [UInt8](repeating: 0, count: length)
+        _ = SecRandomCopyBytes(kSecRandomDefault, length, &bytes)
+        return String(bytes.map { chars[Int($0) % chars.count] })
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 }

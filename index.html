@@ -430,7 +430,7 @@ textarea { min-height: 190px; resize: vertical; line-height: 1.5; }
 .bmsg.typing { color: var(--muted); }
 
 /* Go live (native app) */
-.gl-prev { width: 100%; aspect-ratio: 16/9; border-radius: 12px; background: linear-gradient(135deg,#2d4a2b,#6b8f4e 60%,#a7c07a); background-size: cover; position: relative; overflow: hidden; }
+.gl-prev { flex-shrink: 0; width: 100%; aspect-ratio: 16/9; border-radius: 12px; background: linear-gradient(135deg,#2d4a2b,#6b8f4e 60%,#a7c07a); background-size: cover; position: relative; overflow: hidden; }
 .gl-prev canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gl-themes { display: flex; gap: 8px; flex-wrap: wrap; }
 .gl-themes button { border: 2px solid var(--line); border-radius: 999px; padding: 6px 12px; background: var(--surface); color: var(--ink); font-weight: 700; font-size: 13px; }
@@ -1200,7 +1200,8 @@ async function pushClub() {
   const { error } = await sb.from(CONFIG.CLUBS).update({ data, updated_at: new Date().toISOString() }).eq("id", myClubId);
   if (error) toast("Could not save the club profile: " + error.message);
 }
-function castLink(mode) { return `${location.origin}${location.pathname}?mode=${mode}&club=${myClubId}`; }
+function isNativeApp() { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+function castLink(mode) { const base = isNativeApp() ? "https://pitchandplate.netlify.app/" : `${location.origin}${location.pathname}`; return `${base}?mode=${mode}&club=${myClubId}`; }
 function adminMenu() {
   const c = myClub();
   openSheet(`<div class="admin-head">${clubLogo("club-logo", c)}<div><h2 id="m-title" style="font-size:20px">${esc(c.name || "Your club")}</h2><span class="sub">${esc(user && user.email || "")}</span></div></div>
@@ -2240,7 +2241,7 @@ const isStandalone = () => matchMedia("(display-mode: standalone)").matches || n
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 function renderInstall() {
   const el = $("#install-wrap"); if (!el) return;
-  if (isStandalone() || MODE) { el.innerHTML = ""; return; }
+  if (isStandalone() || MODE || isNativeApp()) { el.innerHTML = ""; return; }
   if (!installEvt && !isIOS()) { el.innerHTML = ""; return; }
   el.innerHTML = `<div class="card install-card"><div><b>Get the app</b><span class="sub">Add Pitch &amp; Plate to your home screen for live alerts.</span></div><button class="btn primary" id="install-btn">Install</button></div>`;
 }
@@ -3094,37 +3095,68 @@ playPops = function () { if (glLive && popQueue.length && !popBusy) { glPop = po
 
 function glKeyName() { return "pp-yt-key-" + (myClubId || focus || "x"); }
 function glGetKey() { try { return localStorage.getItem(glKeyName()) || ""; } catch (e) { return ""; } }
-function glSheet() {
+let glYT = { configured: false, signedIn: false, channel: "" }, glBroadcast = "", glPrivacy = (() => { try { return localStorage.getItem("pp-gl-privacy") || "public"; } catch (e) { return "public"; } })();
+async function glRefreshYT() {
+  if (!PPStream || !PPStream.ytStatus) return;
+  try { glYT = await PPStream.ytStatus(); } catch (e) {}
+}
+function glTitle() {
+  const m = match;
+  if (m && m.teams) return `${m.teams[0].name} v ${m.teams[1].name}${m.overs ? " · " + m.overs + " overs" : ""} · Live on Pitch & Plate`;
+  const c = myClub(); return `${c.name || "Club cricket"} · Live on Pitch & Plate`;
+}
+async function glSheet() {
+  await glRefreshYT();
   const key = glGetKey();
+  const ytBlock = !NATIVE ? "" : glYT.signedIn
+    ? `<div class="card" style="display:grid;gap:8px;padding:12px"><b>▶️ YouTube connected</b><span class="sub">Channel: <b>${esc(glYT.channel || "your channel")}</b>. Tap Start and the app creates the YouTube live event by itself.</span>
+        <div class="field"><label for="gl-privacy">Who can watch</label><select id="gl-privacy"><option value="public"${glPrivacy === "public" ? " selected" : ""}>Public: anyone on YouTube</option><option value="unlisted"${glPrivacy === "unlisted" ? " selected" : ""}>Unlisted: only people with the link</option></select></div>
+        <button class="btn" id="gl-yt-out">Disconnect YouTube</button></div>`
+    : `<div class="card" style="display:grid;gap:8px;padding:12px"><b>▶️ Connect YouTube once</b><span class="sub">Sign in with the Google account that owns your club's YouTube channel. After that, Go live is one tap: no stream keys.</span>
+        ${glYT.configured ? `<button class="btn primary" id="gl-yt-in">Sign in with YouTube</button>` : `<span class="sub" style="color:var(--amber)">YouTube sign-in is not set up in this build yet. Use a stream key below for now.</span>`}</div>`;
+  const keyBlock = NATIVE && !glYT.signedIn ? `<div class="field"><label for="gl-key">Or paste a YouTube stream key</label><input id="gl-key" type="password" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" value="${esc(key)}"><span class="sub">YouTube Studio → Create → Go live → Stream → copy the <b>Stream key</b>. Never share it.</span></div>` : "";
   openSheet(`<h3 style="margin:0">🔴 Go live on YouTube</h3>
-    <span class="sub">${NATIVE ? "Streams this phone's camera with the score on screen, straight to YouTube. No PRISM needed." : "This works in the <b>Pitch &amp; Plate iPhone app</b>. Here is a preview of how the score will look on your stream."}</span>
+    <span class="sub">${NATIVE ? "Streams this phone's camera with the score on screen, straight to YouTube. Everyone watching on YouTube sees the score bar." : "This works in the <b>Pitch &amp; Plate iPhone app</b>. Here is a preview of how the score will look on your stream."}</span>
     <div class="gl-prev"><canvas id="gl-prev"></canvas></div>
     <b>Score bar style</b>
     <div class="gl-themes">${Object.keys(GL_THEMES).map(k => `<button data-gl-theme="${k}" class="${k === glTheme ? "on" : ""}"><i style="background:${GL_THEMES[k].bar2}"></i>${GL_THEMES[k].name}</button>`).join("")}</div>
-    ${NATIVE ? `<div class="field"><label for="gl-key">YouTube stream key</label><input id="gl-key" type="password" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" value="${esc(key)}"><span class="sub">YouTube Studio → Create → Go live → Stream → copy the <b>Stream key</b>. Paste it once; this phone remembers it. Never share it.</span></div>
-    <div class="gl-status ${glLive ? "live" : ""}" id="gl-status">${glLive ? "● LIVE" : glState === "idle" ? "" : esc(glState)}</div>
+    ${ytBlock}${keyBlock}
+    ${NATIVE ? `<div class="gl-status ${glLive ? "live" : ""}" id="gl-status">${glLive ? "● LIVE" : glState === "idle" ? "" : esc(glState)}</div>
     ${glLive ? `<button class="btn" id="gl-open">Show camera</button><button class="btn" id="gl-stop" style="background:var(--live);color:#fff;border-color:var(--live)">End stream</button>` : `<button class="btn primary" id="gl-start">Start live stream</button>`}` : ""}
     <button class="btn" id="close-modal">Close</button>`);
   glPreview();
 }
 function glPreview() { const c = $("#gl-prev"); if (!c) return; c.width = 1280; c.height = 720; drawStreamOverlay(c); }
+function glSetStatus(t) { glState = t; const st = $("#gl-status"); if (st) { st.textContent = t; st.classList.remove("live"); } }
 async function glStart() {
-  const key = ($("#gl-key") && $("#gl-key").value || "").trim();
-  if (key.length < 8) { toast("Paste your YouTube stream key first."); return; }
-  try { localStorage.setItem(glKeyName(), key); } catch (e) {}
+  let url = YT_RTMP, key = ($("#gl-key") && $("#gl-key").value || "").trim();
   if (myClubId && focus !== myClubId) setFocus(myClubId);
-  glState = "Connecting…"; const st = $("#gl-status"); if (st) st.textContent = glState;
+  if (glYT.signedIn) {
+    glPrivacy = ($("#gl-privacy") && $("#gl-privacy").value) || glPrivacy;
+    try { localStorage.setItem("pp-gl-privacy", glPrivacy); } catch (e) {}
+    glSetStatus("Creating the YouTube live event…");
+    try {
+      const r = await PPStream.ytCreateLive({ title: glTitle(), privacy: glPrivacy });
+      url = r.url; key = r.key; glBroadcast = r.broadcastId || "";
+      if (r.watchUrl) { ytUrl = r.watchUrl; if (match) match.yt = ytUrl; render(); push(); }
+    } catch (e) { glSetStatus("YouTube: " + (e && e.message || e)); toast("YouTube: " + (e && e.message || e)); return; }
+  } else {
+    if (key.length < 8) { toast("Sign in with YouTube, or paste your stream key."); return; }
+    try { localStorage.setItem(glKeyName(), key); } catch (e) {}
+  }
+  glSetStatus("Connecting…");
   try {
     glLive = true; glLastPng = "";
-    await PPStream.start({ url: YT_RTMP, key, width: 1280, height: 720, fps: 30, bitrate: 2500000 });
+    await PPStream.start({ url, key, width: 1280, height: 720, fps: 30, bitrate: 2500000 });
     glPush(true); glPill();
     clearInterval(glTimer); glTimer = setInterval(() => glPush(), 1500);   // safety refresh
     closeSheet();
-  } catch (e) { glLive = false; glState = "Could not start: " + (e && e.message || e); toast(glState); glSheet(); }
+  } catch (e) { glLive = false; glSetStatus("Could not start: " + (e && e.message || e)); toast(glState); }
 }
 async function glStop() {
   clearInterval(glTimer); glLive = false; glState = "idle"; glPill();
   try { await PPStream.stop(); } catch (e) {}
+  if (glBroadcast) { try { await PPStream.ytEndLive({ broadcastId: glBroadcast }); } catch (e) {} glBroadcast = ""; }
   toast("Stream ended. The video stays on your YouTube channel."); closeSheet();
 }
 if (PPStream) {
@@ -3134,13 +3166,15 @@ if (PPStream) {
     if (glState === "live") toast("You're live on YouTube 🔴");
     if (glState === "reconnecting") toast("Signal dropped, reconnecting…");
   });
-  PPStream.addListener("stopped", () => { clearInterval(glTimer); glLive = false; glState = "idle"; glPill(); toast("Stream ended."); });
+  PPStream.addListener("stopped", () => { clearInterval(glTimer); glLive = false; glState = "idle"; glPill(); if (glBroadcast) { PPStream.ytEndLive({ broadcastId: glBroadcast }).catch(() => {}); glBroadcast = ""; } toast("Stream ended."); });
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "menu-golive") { closeSheet(); setTimeout(glSheet, 50); }
   else if (b.dataset.glTheme) { glTheme = b.dataset.glTheme; try { localStorage.setItem("pp-gl-theme", glTheme); } catch (er) {} document.querySelectorAll("[data-gl-theme]").forEach(x => x.classList.toggle("on", x === b)); glPreview(); glPush(true); }
   else if (b.id === "gl-start") glStart();
+  else if (b.id === "gl-yt-in") { b.disabled = true; b.textContent = "Opening Google…"; PPStream.ytSignIn().then(r => { toast("YouTube connected: " + (r.channel || "")); glSheet(); }).catch(e => { toast("YouTube: " + (e && e.message || e)); glSheet(); }); }
+  else if (b.id === "gl-yt-out") { PPStream.ytSignOut().then(() => { toast("YouTube disconnected."); glSheet(); }); }
   else if (b.id === "gl-stop") glStop();
   else if (b.id === "gl-pill") { PPStream && PPStream.show().catch(() => {}); }
   else if (b.id === "gl-open") { closeSheet(); PPStream && PPStream.show().catch(() => {}); }

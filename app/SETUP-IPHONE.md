@@ -89,3 +89,17 @@ Then press **▶ Run** in Xcode again.
 - **Android**: the same plugin using **RootEncoder** (`RtmpCamera2` + `ImageObjectFilterRender` for the overlay).
 - **No stream key**: sign in to YouTube once and create the live event automatically (YouTube Data API `liveBroadcasts.insert` + `liveStreams.insert` + `bind`).
 - **App Store**: Apple Developer account → Xcode **Product → Archive** → TestFlight.
+
+## YouTube sign-in (Go live with one tap, no stream key)
+
+1. Open **console.cloud.google.com** with the Google account that owns the YouTube channel → create a project **Pitch and Plate**.
+2. **APIs & Services → Library** → search **YouTube Data API v3** → **Enable**.
+3. **Google Auth Platform → Branding**: app name *Pitch & Plate*, support email. **Audience**: External, then under **Test users** add every Google account that will sign in (up to 100).
+4. **Clients → Create client** → type **iOS** → Bundle ID `ie.pitchandplate.app` → **Create** → copy the **Client ID** (ends in `.apps.googleusercontent.com`).
+5. Add it to the app (Terminal):
+   ```bash
+   plutil -insert PPGoogleClientID -string "PASTE-CLIENT-ID" ~/Downloads/pitchandplate-main/app/ios/App/App/Info.plist
+   ```
+6. Press **▶ Run** in Xcode. In the app: **▾ menu → Go live → Sign in with YouTube**.
+
+While the Google project is in **Testing**, Google asks clubs to sign in again every 7 days. Publishing the project (Google verification of the YouTube permission) removes that.
