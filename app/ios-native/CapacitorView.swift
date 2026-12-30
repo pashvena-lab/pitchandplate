@@ -299,7 +299,12 @@ final class PPStreamViewController: UIViewController {
             try? await mixer.attachVideo(camera(position), track: 0)
             try? await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
             await mixer.startRunning()
-            // Start a fresh connection; YouTube carries on in the same live video if it's within a few minutes.
+            // Still connected (the app kept the sound going in the background)? Then the camera restart is enough.
+            if wasLive, await connection.connected {
+                report("live")
+                return
+            }
+            // Otherwise start a fresh connection; YouTube carries on in the same live video if it's within a few minutes.
             wasLive = false
             isConnecting = false
             retries = 1          // makes connect() close the old connection first
