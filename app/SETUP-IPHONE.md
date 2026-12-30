@@ -35,7 +35,7 @@ Video settings: 1280×720, 30 fps, 2.5 Mbps, keyframe every 2 s, AAC 128 kbps. I
    ```bash
    npm install
    npm run web
-   npx cap add ios --packagemanager SPM
+   npx cap add ios
    npx cap open ios
    ```
    Xcode opens.
