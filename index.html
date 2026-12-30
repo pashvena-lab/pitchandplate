@@ -1776,8 +1776,21 @@ function ytId(u) { const r = (u || "").match(/(?:youtu\.be\/|[?&]v=|\/live\/|\/e
 // A channel's "live now" link: https://www.youtube.com/channel/UC…/live — always plays whatever that channel is streaming.
 function ytChan(u) { const r = (u || "").trim().match(/(?:^|channel\/|channel=)(UC[\w-]{22})(?![\w-])/); return r ? r[1] : null; }
 function ytOk(u) { return !!(ytId(u) || ytChan(u)); }
+// A channel link is turned into the video that is live right now (asked from our Netlify function, cached 30 s).
+const YT_LIVE_API = (/netlify\.app$/.test(location.hostname) ? "" : "https://pitchandplate.netlify.app") + "/.netlify/functions/ytlive";
+const ytLiveCache = {};
+async function ytResolve(ch, fresh) {
+  const c = ytLiveCache[ch];
+  if (!fresh && c && Date.now() - c.t < 30000) return c.id;
+  if (c && c.busy) return c.id;
+  ytLiveCache[ch] = { id: c ? c.id : null, t: c ? c.t : 0, busy: true };
+  try { const j = await (await fetch(YT_LIVE_API + "?channel=" + ch, { cache: "no-store" })).json(); ytLiveCache[ch] = { id: j.videoId || null, t: Date.now() }; }
+  catch (e) { ytLiveCache[ch] = { id: c ? c.id : null, t: Date.now() }; }
+  return ytLiveCache[ch].id;
+}
 function ytEmbed(u, q) {
-  const id = ytId(u), c = id ? "" : ytChan(u);
+  let id = ytId(u), c = id ? "" : ytChan(u);
+  if (c && ytLiveCache[c] && ytLiveCache[c].id) { id = ytLiveCache[c].id; c = ""; }
   // In the iPhone app YouTube refuses direct embeds (Error 153), so play it through our website's wrapper page.
   if (isNativeApp() && (id || c)) return "https://pitchandplate.netlify.app/yt.html?" + (id ? "v=" + id : "channel=" + c);
   if (id) return `https://www.youtube.com/embed/${id}?${q}`;
@@ -1785,6 +1798,8 @@ function ytEmbed(u, q) {
 }
 function renderStream() {
   const id = ytOk(ytUrl), f = $("#yt"), st = $("#stream");
+  const ch = !ytId(ytUrl) && ytChan(ytUrl);
+  if (ch) { const before = (ytLiveCache[ch] || {}).id; ytResolve(ch).then(v => { if (v !== before && ytChan(ytUrl) === ch) renderStream(); }); }
   if (id && !camStream) {
     const src = ytEmbed(ytUrl, "autoplay=1&mute=1&playsinline=1&rel=0");
     if (f.dataset.src !== src) { f.src = src; f.dataset.src = src; }
@@ -3170,6 +3185,17 @@ async function glStart() {
     closeSheet();
   } catch (e) { glLive = false; glSetStatus("Could not start: " + (e && e.message || e)); toast(glState); }
 }
+// After going live, ask which video YouTube made, and save that exact link on the match (tries for ~3 minutes).
+let glFindTimer = null;
+function glFindVideo(n = 0) {
+  clearTimeout(glFindTimer);
+  const ch = !ytId(ytUrl) && ytChan(ytUrl);
+  if (!ch || !glLive || n > 18) return;
+  ytResolve(ch, true).then(v => {
+    if (v && ytChan(ytUrl) === ch) { ytUrl = "https://www.youtube.com/watch?v=" + v; if (match) match.yt = ytUrl; render(); push(); toast("Live video linked on the match page ✅"); }
+    else glFindTimer = setTimeout(() => glFindVideo(n + 1), 10000);
+  });
+}
 async function glStop() {
   clearInterval(glTimer); glLive = false; glState = "idle"; glPill();
   try { await PPStream.stop(); } catch (e) {}
@@ -3180,7 +3206,7 @@ if (PPStream) {
   PPStream.addListener("status", e => {
     glState = e && e.state || ""; const st = $("#gl-status");
     if (st) { st.textContent = glState === "live" ? "● LIVE" : glState; st.classList.toggle("live", glState === "live"); }
-    if (glState === "live") toast("You're live on YouTube 🔴");
+    if (glState === "live") { toast("You're live on YouTube 🔴"); glFindVideo(); }
     if (glState === "reconnecting") toast("Signal dropped, reconnecting…");
   });
   PPStream.addListener("stopped", () => { clearInterval(glTimer); glLive = false; glState = "idle"; glPill(); if (glBroadcast) { PPStream.ytEndLive({ broadcastId: glBroadcast }).catch(() => {}); glBroadcast = ""; } toast("Stream ended."); });

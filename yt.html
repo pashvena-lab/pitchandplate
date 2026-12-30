@@ -16,13 +16,22 @@
   var v = p.get("v") || "", c = p.get("channel") || "", q = "autoplay=1&mute=1&playsinline=1&rel=0";
   var src = "";
   if (/^[\w-]{11}$/.test(v)) src = "https://www.youtube.com/embed/" + v + "?" + q;
-  else if (/^UC[\w-]{22}$/.test(c)) src = "https://www.youtube.com/embed/live_stream?channel=" + c + "&" + q;
+  else if (/^UC[\w-]{22}$/.test(c)) {
+    // Ask which video the channel is live with right now; fall back to YouTube's channel player.
+    fetch("/.netlify/functions/ytlive?channel=" + c, { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (j) { show(j.videoId ? "https://www.youtube.com/embed/" + j.videoId + "?" + q : "https://www.youtube.com/embed/live_stream?channel=" + c + "&" + q); })
+      .catch(function () { show("https://www.youtube.com/embed/live_stream?channel=" + c + "&" + q); });
+    return;
+  }
+  show(src);
+  function show(src) {
   if (!src) return;
   var f = document.createElement("iframe");
   f.src = src; f.title = "Live stream on YouTube";
   f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
   f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin";
   document.body.appendChild(f);
+  }
 })();
 </script>
 </body>
