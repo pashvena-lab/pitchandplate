@@ -1,0 +1,9 @@
+{
+  "appId": "ie.pitchandplate.app",
+  "appName": "Pitch & Plate",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0f1713"
+  }
+}
