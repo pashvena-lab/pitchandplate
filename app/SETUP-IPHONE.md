@@ -41,15 +41,15 @@ Video settings: 1280×720, 30 fps, 2.5 Mbps, keyframe every 2 s, AAC 128 kbps. I
    Xcode opens.
 3. **Add HaishinKit** (the streaming engine)
    Xcode → **File → Add Package Dependencies…** → paste `https://github.com/shogo4405/HaishinKit.swift` → Dependency rule **Up to Next Minor Version: 1.9.0** → **Add Package** → tick **HaishinKit** for target **App**.
-4. **Add the 3 Swift files**
-   Drag `app/ios-native/*.swift` into the **App** folder in Xcode's left panel → tick **Copy items if needed** and target **App**.
-5. **Use the new main screen**
-   Open `App/Main.storyboard` → click **Bridge View Controller** → right panel **Identity inspector** → Class: `MainViewController`, Module: `App` (untick "Inherit Module From Target").
-6. **Camera and mic permissions**
-   Open `App/Info.plist` and add:
-   - `Privacy - Camera Usage Description`: *Pitch & Plate uses the camera to stream your match live.*
-   - `Privacy - Microphone Usage Description`: *Pitch & Plate records ground sound for the live stream.*
-   Make sure **Supported interface orientations** includes **Landscape (right home button)**.
+4. **Copy the 3 Swift files into the iPhone project**
+   ```bash
+   cp ~/Downloads/pitchandplate-main/app/ios-native/*.swift ~/Downloads/pitchandplate-main/app/ios/App/App/
+   ```
+5. **Use the new main screen and add the permissions** (Capacitor 9 uses SwiftUI, so there is no storyboard). Paste this in Terminal:
+   ```bash
+   cd ~/Downloads/pitchandplate-main/app/ios/App/App && sed -i '' 's/        CAPBridgeViewController()/        MainViewController()/' CapacitorView.swift && /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Pitch and Plate uses the camera to stream your match live." Info.plist && /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Pitch and Plate records ground sound for the live stream." Info.plist && echo DONE
+   ```
+6. **Add the 3 Swift files to Xcode**: right-click the grey **App** folder → **Add Files to "App"…** → select `MainViewController.swift`, `PPStreamPlugin.swift` and `PPStreamViewController.swift` → target **App** → **Add**.
 7. **Signing**
    Click **App** (blue icon) → **Signing & Capabilities** → Team: your Apple ID.
 8. **Run on the iPhone**
@@ -80,7 +80,7 @@ Then press **▶ Run** in Xcode again.
 | Problem | Fix |
 |---|---|
 | Xcode errors in `PPStreamViewController.swift` | Check that HaishinKit is **1.9.x**. Version 2.x changed its API, so choose "Up to Next Minor: 1.9.0". |
-| "PPStream is not implemented" | Step 5 was missed: the storyboard class must be `MainViewController` |
+| "PPStream is not implemented" | Step 5 was missed: `CapacitorView.swift` must return `MainViewController()` |
 | Camera is black | Step 6 was missed, or permission was refused: iPhone **Settings → Pitch & Plate → Camera / Microphone** |
 | Status stays on "Connecting" | Wrong stream key, or live streaming isn't enabled on the YouTube channel yet (24 h wait) |
 | Stream is choppy | Weak 4G. Move the phone or use 5G or Wi-Fi. The app drops to 1.5 Mbps by itself. |
