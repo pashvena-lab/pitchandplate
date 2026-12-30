@@ -1624,7 +1624,7 @@ function renderScorecard() {
     $("#sc-summary").innerHTML = `<div class="card" style="display:grid;gap:12px">
       <div class="sub">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)}${m.venue ? " · " + esc(m.venue) : ""}</div>
       <div class="summary-res">${esc(m.result)}</div>
-      ${ytId(m.yt) ? `<div class="stream" style="aspect-ratio:16/9"><iframe src="https://www.youtube.com/embed/${ytId(m.yt)}?playsinline=1&rel=0" title="Match recording" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>
+      ${ytId(m.yt) ? `<div class="stream" style="aspect-ratio:16/9"><iframe src="${ytEmbed(m.yt, "playsinline=1&rel=0")}" title="Match recording" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>
       <a class="btn" href="${esc(m.yt)}" target="_blank" rel="noopener">Watch replay on YouTube</a>` : ""}
       ${m.innings.map(inn => `<div class="team-line"><b>${esc(m.teams[inn.bat].name)}</b><span class="sc">${innLine(m, inn)}</span></div>`).join("")}
       ${s.pom ? `<div class="pom"><span class="star">★</span><div><div class="sub">Player of the match</div><b>${esc(s.pom.name)}</b></div></div>` : ""}
@@ -1776,7 +1776,13 @@ function ytId(u) { const r = (u || "").match(/(?:youtu\.be\/|[?&]v=|\/live\/|\/e
 // A channel's "live now" link: https://www.youtube.com/channel/UC…/live — always plays whatever that channel is streaming.
 function ytChan(u) { const r = (u || "").trim().match(/(?:^|channel\/|channel=)(UC[\w-]{22})(?![\w-])/); return r ? r[1] : null; }
 function ytOk(u) { return !!(ytId(u) || ytChan(u)); }
-function ytEmbed(u, q) { const id = ytId(u); if (id) return `https://www.youtube.com/embed/${id}?${q}`; const c = ytChan(u); return c ? `https://www.youtube.com/embed/live_stream?channel=${c}&${q}` : ""; }
+function ytEmbed(u, q) {
+  const id = ytId(u), c = id ? "" : ytChan(u);
+  // In the iPhone app YouTube refuses direct embeds (Error 153), so play it through our website's wrapper page.
+  if (isNativeApp() && (id || c)) return "https://pitchandplate.netlify.app/yt.html?" + (id ? "v=" + id : "channel=" + c);
+  if (id) return `https://www.youtube.com/embed/${id}?${q}`;
+  return c ? `https://www.youtube.com/embed/live_stream?channel=${c}&${q}` : "";
+}
 function renderStream() {
   const id = ytOk(ytUrl), f = $("#yt"), st = $("#stream");
   if (id && !camStream) {
