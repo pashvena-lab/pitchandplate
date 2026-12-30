@@ -239,6 +239,7 @@ final class PPStreamViewController: UIViewController {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
         try? session.setActive(true)
+        startSilence()
         report("connecting")
 
         Task {
@@ -279,15 +280,56 @@ final class PPStreamViewController: UIViewController {
     }
 
     private var wentAway = false
+    private var keepAliveTask: Task<Void, Never>?
+    private let silenceEngine = AVAudioEngine()
+    private let silencePlayer = AVAudioPlayerNode()
+    private var silenceStarted = false
+
+    /// Plays silence on the phone so iPhone keeps the app running when you switch apps.
+    private func startSilence() {
+        guard !silenceStarted else { return }
+        let format = silenceEngine.mainMixerNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate)) else { return }
+        buffer.frameLength = buffer.frameCapacity
+        silenceEngine.attach(silencePlayer)
+        silenceEngine.connect(silencePlayer, to: silenceEngine.mainMixerNode, format: format)
+        do { try silenceEngine.start() } catch { return }
+        silencePlayer.scheduleBuffer(buffer, at: nil, options: .loops)
+        silencePlayer.play()
+        silenceStarted = true
+    }
+
+    private func stopSilence() {
+        keepAliveTask?.cancel()
+        guard silenceStarted else { return }
+        silencePlayer.stop()
+        silenceEngine.stop()
+        silenceStarted = false
+    }
 
     @objc private func appWentAway() {
         guard !stopping, !serverURL.isEmpty else { return }
         wentAway = true
+        // The camera and mic stop in the background. Keep sending quiet sound so YouTube doesn't end the live.
+        keepAliveTask?.cancel()
+        keepAliveTask = Task { [weak self] in
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1) else { return }
+            while !Task.isCancelled {
+                guard let self, !self.stopping else { return }
+                if let quiet = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410) {
+                    quiet.frameLength = 4_410
+                    await self.stream.append(quiet, when: AVAudioTime(hostTime: mach_absolute_time()))
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
     }
 
     @objc private func appCameBack() {
         guard !stopping, !serverURL.isEmpty, wentAway else { return }
         wentAway = false
+        keepAliveTask?.cancel()
         report("reconnecting: back in the app")
         Task {
             let session = AVAudioSession.sharedInstance()
@@ -350,6 +392,7 @@ final class PPStreamViewController: UIViewController {
     func stopStreaming() {
         stopping = true
         NotificationCenter.default.removeObserver(self)
+        stopSilence()
         statusTask?.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         Task {
