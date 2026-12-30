@@ -293,6 +293,9 @@ final class PPStreamViewController: UIViewController {
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try? session.setActive(true)
+            // The camera was cut off by iPhone: switch it fully off and on again so the picture moves.
+            await mixer.stopRunning()
+            try? await mixer.attachVideo(nil, track: 0)
             try? await mixer.attachVideo(camera(position), track: 0)
             try? await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
             await mixer.startRunning()
