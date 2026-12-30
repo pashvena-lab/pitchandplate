@@ -262,7 +262,7 @@ final class PPStreamViewController: UIViewController {
             await mixer.stopRunning()
             try? await mixer.attachVideo(nil, track: 0)
             try? await mixer.attachAudio(nil)
-            let done = { [weak self] in self?.onStopped?() }
+            let done: () -> Void = { [weak self] in _ = self?.onStopped?() }
             if self.presentingViewController != nil { self.dismiss(animated: true, completion: done) } else { done() }
         }
     }
