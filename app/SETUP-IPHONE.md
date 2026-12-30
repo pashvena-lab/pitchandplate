@@ -90,6 +90,13 @@ Then press **▶ Run** in Xcode again.
 - **No stream key**: sign in to YouTube once and create the live event automatically (YouTube Data API `liveBroadcasts.insert` + `liveStreams.insert` + `bind`).
 - **App Store**: Apple Developer account → Xcode **Product → Archive** → TestFlight.
 
+## Keep the stream alive when you leave the app
+
+iPhone pauses the camera in the background. This keeps the connection and sound going so YouTube doesn't end the live; the camera resumes when you come back:
+```bash
+plutil -insert UIBackgroundModes -json '["audio"]' ~/Downloads/pitchandplate-main/app/ios/App/App/Info.plist
+```
+
 ## YouTube sign-in (Go live with one tap, no stream key)
 
 1. Open **console.cloud.google.com** with the Google account that owns the YouTube channel → create a project **Pitch and Plate**.
@@ -98,10 +105,6 @@ Then press **▶ Run** in Xcode again.
 4. **Clients → Create client** → type **iOS** → Bundle ID `ie.pitchandplate.app` → **Create** → copy the **Client ID** (ends in `.apps.googleusercontent.com`).
 5. Add it to the app (Terminal):
    ```bash
-   Keep the stream alive when you leave the app (sound keeps going, camera resumes when you come back):
-   ```
-   plutil -insert UIBackgroundModes -json '["audio"]' ~/Downloads/pitchandplate-main/app/ios/App/App/Info.plist
-   ```
    plutil -insert PPGoogleClientID -string "PASTE-CLIENT-ID" ~/Downloads/pitchandplate-main/app/ios/App/App/Info.plist
    ```
 6. Press **▶ Run** in Xcode. In the app: **▾ menu → Go live → Sign in with YouTube**.
